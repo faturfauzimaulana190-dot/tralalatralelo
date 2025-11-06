@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>🎯 Tic Tac Toe - Lawan Komputer</title>
+  <!--
+    Single-file Tic Tac Toe
+    - Modern neon design (biru & ungu)
+    - Responsive (vw/vh, CSS Grid/Flexbox)
+    - AI via Minimax
+    - Audio synthesized in JS (no external assets)
+    - All code commented for readability
+  -->
+  <style>
+    /* ===== Reset & Base ===== */
+    *{box-sizing:border-box;margin:0;padding:0}
+    html,body,#app{height:100%}
+    body{
+      font-family:Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+      background: radial-gradient(1200px 600px at 10% 10%, rgba(86,64,255,0.12), transparent 10%),
+                  radial-gradient(900px 400px at 90% 90%, rgba(0,170,255,0.10), transparent 12%),
+                  #06060a;
+      color:#e6f0ff;
+      -webkit-font-smoothing:antialiased;
+      -moz-osx-font-smoothing:grayscale;
+      display:flex;align-items:center;justify-content:center;padding:4vh 4vw;
+    }
+
+    /* ===== App container ===== */
+    .container{
+      width:min(92vw,900px);
+      max-width:900px;
+      min-height:60vh;
+      background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
+      border-radius:20px;
+      padding:clamp(18px,2.2vw,28px);
+      box-shadow: 0 10px 40px rgba(34,21,80,0.6), inset 0 1px 0 rgba(255,255,255,0.02);
+      border:1px solid rgba(255,255,255,0.03);
+      display:flex;flex-direction:column;gap:1.2rem;position:relative;overflow:hidden;
+    }
+
+    /* ===== Header with title & audio toggle ===== */
+    .header{display:flex;align-items:center;justify-content:space-between}
+    h1{
+      font-size:clamp(20px,3.2vw,28px);
+      display:flex;align-items:center;gap:10px;letter-spacing:0.4px;
+      text-shadow:0 4px 18px rgba(88,0,255,0.14);
+    }
+    .controls{display:flex;gap:8px;align-items:center}
+    .btn-audio{
+      background:linear-gradient(135deg, rgba(10,20,80,0.6), rgba(34,0,80,0.45));
+      border-radius:999px;padding:8px 12px;cursor:pointer;border:1px solid rgba(255,255,255,0.04);
+      display:inline-flex;align-items:center;gap:8px;font-weight:700;font-size:14px;
+      backdrop-filter: blur(6px);transition:transform .15s ease, box-shadow .2s ease;
+    }
+    .btn-audio:active{transform:translateY(2px)}
+
+    /* ===== Game area ===== */
+    .game-wrap{display:flex;gap:1.2rem;align-items:center;justify-content:center;flex:1;flex-direction:column}
+    /* Board container scales with viewport while keeping square ratio */
+    .board-wrap{width:clamp(260px,40vmin,520px);height:clamp(260px,40vmin,520px);display:grid;place-items:center}
+    .board{
+      display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);
+      gap:clamp(6px,1.2vmin,12px);width:100%;height:100%;
+      background:linear-gradient(180deg, rgba(20,10,40,0.2), rgba(10,10,30,0.12));
+      padding:clamp(10px,1.2vmin,14px);border-radius:16px;position:relative;
+      box-shadow:0 10px 30px rgba(32,14,90,0.45);
+    }
+
+    /* Each cell */
+    .cell{
+      background:linear-gradient(180deg, rgba(255,255,255,0.01), rgba(255,255,255,0.00));
+      border-radius:12px;display:flex;align-items:center;justify-content:center;cursor:pointer;
+      font-size:clamp(36px,6.2vmin,72px);user-select:none;transition:transform .12s ease, box-shadow .15s ease, background .18s ease;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.35), inset 0 -2px 0 rgba(255,255,255,0.01);
+      color:transparent; /* Initially hide symbol while animating */
+      position:relative;overflow:visible;padding:6px;
+    }
+    .cell:active{transform:translateY(2px)}
+    .cell .symbol{
+      transform:scale(.8);opacity:0;transition:transform .22s cubic-bezier(.2,.9,.3,1),opacity .22s ease;
+      text-shadow:0 6px 30px rgba(0,0,0,0.5);
+      -webkit-text-stroke: 1px rgba(0,0,0,0.18);
+    }
+    .cell.filled .symbol{opacity:1;transform:scale(1)}
+
+    /* X & O neon styles */
+    .x{color:#9be3ff;filter:drop-shadow(0 6px 18px rgba(0,170,255,0.18));}
+    .o{color:#d8b3ff;filter:drop-shadow(0 6px 18px rgba(160,90,255,0.16));}
+
+    /* Hover glow for big screens */
+    @media (hover:hover){
+      .cell:hover{box-shadow:0 8px 26px rgba(40,20,110,0.45);transform:translateY(-4px)}
+    }
+
+    /* Win highlight line overlay */
+    .win-line{
+      position:absolute;left:0;top:0;bottom:0;right:0;pointer-events:none;display:grid;place-items:center;
+    }
+    .win-anim{position:absolute;width:90%;height:18px;background:linear-gradient(90deg,#00d4ff85,#a66dff85,#00d4ff85);border-radius:999px;filter:blur(8px);opacity:0;transform:scaleX(0);transition:transform .6s cubic-bezier(.2,.9,.3,1),opacity .4s ease}
+    .win-active .win-anim{opacity:1;transform:scaleX(1)}
+
+    /* Result panel */
+    .result{position:relative;min-height:52px;display:flex;align-items:center;justify-content:center}
+    .result-message{
+      font-size:clamp(16px,2.2vw,22px);padding:10px 16px;border-radius:999px;background:linear-gradient(90deg,rgba(255,255,255,0.02),rgba(255,255,255,0.01));backdrop-filter: blur(6px);
+      opacity:0;transform:translateY(6px);transition:opacity .32s ease,transform .32s ease;display:inline-flex;align-items:center;gap:10px
+    }
+    .result.show .result-message{opacity:1;transform:none}
+
+    .play-again{margin-left:12px;padding:8px 12px;border-radius:10px;border:none;cursor:pointer;font-weight:700}
+
+    /* Small footer controls */
+    .meta{display:flex;align-items:center;justify-content:space-between;font-size:13px;margin-top:4px;opacity:.9}
+
+    /* Accessibility: increase touch target on mobile */
+    @media (max-width:520px){.btn-audio{padding:10px 14px} .cell{padding:10px}}
+
+    /* Neon flash for win/draw */
+    .flash-win{animation:flashWin 1s ease both}
+    .flash-draw{animation:flashDraw 1s ease both}
+    @keyframes flashWin{0%{box-shadow:0 0 0 transparent}40%{box-shadow:0 0 48px rgba(120,80,255,0.22)}100%{box-shadow:0 0 0 transparent}}
+    @keyframes flashDraw{0%{filter:brightness(1)}40%{filter:brightness(1.25)}100%{filter:brightness(1)}}
+  </style>
+</head>
+<body>
+  <div id="app" class="container" role="application" aria-label="Tic Tac Toe neon">
+    <div class="header">
+      <h1>🎯 Tic Tac Toe - Lawan Komputer</h1>
+      <div class="controls">
+        <button aria-pressed="false" id="audioToggle" class="btn-audio" title="Toggle audio">🔊 <span id="audText">BGM</span></button>
+      </div>
+    </div>
+
+    <div class="game-wrap">
+      <div class="board-wrap">
+        <div id="board" class="board" aria-live="polite"></div>
+        <div id="winLine" class="win-line" aria-hidden="true"><div class="win-anim"></div></div>
+      </div>
+
+      <div class="result" id="resultArea">
+        <div id="resultMessage" class="result-message" role="status"></div>
+      </div>
+
+      <div class="meta">
+        <div>Mode: <strong>vs Komputer</strong></div>
+        <div id="turnIndicator">Giliranmu: <strong>X</strong></div>
+      </div>
+    </div>
+
+    <!-- Play Again button appears only after finish -->
+    <div style="display:flex;justify-content:center;margin-top:8px">
+      <button id="playAgain" class="play-again" style="display:none">Main Lagi</button>
+    </div>
+
+  </div>
+
+  <script>
+    /* ===== Utility & Game State ===== */
+    const boardEl = document.getElementById('board');
+    const resultArea = document.getElementById('resultArea');
+    const resultMessage = document.getElementById('resultMessage');
+    const playAgainBtn = document.getElementById('playAgain');
+    const audioToggle = document.getElementById('audioToggle');
+    const turnIndicator = document.getElementById('turnIndicator');
+    const winLine = document.getElementById('winLine');
+
+    let board = Array(9).fill(null); // cells: 0..8
+    let human = 'X';
+    let ai = 'O';
+    let currentPlayer = human; // X always starts
+    let gameOver = false;
+
+    /* ===== Audio: use WebAudio to avoid external files ===== */
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    const ctx = new AudioCtx();
+    let bgmNode = null;
+    let bgmGain = ctx.createGain(); bgmGain.gain.value = 0.0; // start muted
+    bgmGain.connect(ctx.destination);
+
+    function makeBGM(){
+      // Simple ambient loop (chord pads + gentle pulse) using oscillators
+      const osc = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type='sine'; osc.frequency.value=220; // base
+      osc2.type='sine'; osc2.frequency.value=330;
+      g.gain.value = 0.02;
+      osc.connect(g);osc2.connect(g);g.connect(bgmGain);
+      osc.start();osc2.start();
+      // subtle LFO on main gain
+      const lfo = ctx.createOscillator(); lfo.frequency.value = 0.12; const lg = ctx.createGain(); lg.gain.value = 0.015; lfo.connect(lg); lg.connect(g.gain); lfo.start();
+      bgmNode = {osc,osc2,g,lfo,lg};
+    }
+
+    function startBGM(){
+      if(!bgmNode) makeBGM();
+      // ramp up volume gently
+      bgmGain.gain.cancelScheduledValues(ctx.currentTime);
+      bgmGain.gain.linearRampToValueAtTime(0.12, ctx.currentTime + 0.8);
+      audioToggle.setAttribute('aria-pressed','true');
+      audioToggle.textContent = '🔊 BGM';
+    }
+    function stopBGM(){
+      bgmGain.gain.cancelScheduledValues(ctx.currentTime);
+      bgmGain.gain.linearRampToValueAtTime(0.0, ctx.currentTime + 0.6);
+      audioToggle.setAttribute('aria-pressed','false');
+      audioToggle.textContent = '🔇 BGM';
+    }
+
+    // Click & win sound effects using short WebAudio notes
+    function clickSound(){
+      const g = ctx.createGain(); g.gain.value=0.0001; g.connect(ctx.destination);
+      const o = ctx.createOscillator(); o.type='square'; o.frequency.setValueAtTime(760, ctx.currentTime);
+      o.connect(g);
+      g.gain.exponentialRampToValueAtTime(0.06, ctx.currentTime + 0.001);
+      g.gain.exponentialRampToValueAtTime(0.00001, ctx.currentTime + 0.16);
+      o.start(); o.stop(ctx.currentTime + 0.18);
+    }
+    function winSound(){
+      // small ascending arpeggio
+      const freqs=[440,550,660,880];
+      freqs.forEach((f,i)=>{
+        const g=ctx.createGain(); g.gain.value=0.0001; g.connect(ctx.destination);
+        const o=ctx.createOscillator(); o.type='sine'; o.frequency.setValueAtTime(f, ctx.currentTime + i*0.09);
+        o.connect(g);
+        g.gain.exponentialRampToValueAtTime(0.08, ctx.currentTime + i*0.09 + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.00001, ctx.currentTime + i*0.09 + 0.26);
+        o.start(ctx.currentTime + i*0.09); o.stop(ctx.currentTime + i*0.09 + 0.30);
+      })
+    }
+
+    // Some browsers require user gesture to resume AudioContext. We'll resume on first click anywhere.
+    function resumeAudioContext(){ if(ctx.state === 'suspended') ctx.resume(); }
+    window.addEventListener('pointerdown', resumeAudioContext, {once:true});
+
+    // Initialize BGM (muted) so toggling will play quickly after resume
+    makeBGM();
+
+    audioToggle.addEventListener('click', ()=>{
+      resumeAudioContext();
+      const pressed = audioToggle.getAttribute('aria-pressed') === 'true';
+      if(pressed) stopBGM(); else startBGM();
+    });
+
+    /* ===== Build board UI ===== */
+    function renderBoard(){
+      boardEl.innerHTML = '';
+      board.forEach((cell,i)=>{
+        const el = document.createElement('button');
+        el.className = 'cell' + (cell? ' filled':'');
+        el.setAttribute('data-i',i);
+        el.setAttribute('aria-label', cell? ('Kotak '+(i+1)+' berisi '+cell):('Kotak '+(i+1)+' kosong'));
+        el.style.touchAction='manipulation';
+        const span = document.createElement('div'); span.className='symbol ' + (cell==='X'?'x':'o'); span.textContent = cell|| '';
+        el.appendChild(span);
+        el.addEventListener('click', onCellClick);
+        boardEl.appendChild(el);
+      });
+    }
+
+    /* ===== Game mechanics ===== */
+    function onCellClick(e){
+      if(gameOver) return;
+      const idx = Number(e.currentTarget.dataset.i);
+      if(board[idx]) return; // occupied
+      playMove(idx, human);
+      clickSound();
+      updateUI();
+      if(!gameOver) setTimeout(()=>{ aiTurn(); }, 320); // small delay for realism
+    }
+
+    function playMove(i, player){
+      if(gameOver) return;
+      if(board[i]) return false;
+      board[i] = player;
+      // animate symbol reveal
+      const cellBtn = boardEl.querySelector('[data-i="'+i+'"]');
+      if(cellBtn){
+        cellBtn.classList.add('filled');
+        const sym = cellBtn.querySelector('.symbol');
+        // neon pulse
+        sym.animate([{transform:'scale(.85)',opacity:0},{transform:'scale(1)',opacity:1}],{duration:220,easing:'cubic-bezier(.2,.9,.3,1)'});
+      }
+      // Check end conditions
+      const winner = checkWinner(board);
+      if(winner){ endGame(winner); return true; }
+      if(board.every(Boolean)){ endGame('draw'); return true; }
+      currentPlayer = (player===human)? ai : human;
+      turnIndicator.innerHTML = 'Giliran: <strong>' + (currentPlayer===human? human: 'Komputer ('+ai+')') + '</strong>';
+      return true;
+    }
+
+    function aiTurn(){
+      if(gameOver) return;
+      // AI picks best move via minimax
+      const idx = bestMove(board.slice(), ai);
+      playMove(idx, ai);
+      clickSound();
+      updateUI();
+    }
+
+    function updateUI(){ renderBoard(); }
+
+    function endGame(result){
+      gameOver = true;
+      playAgainBtn.style.display = 'inline-block';
+      if(result==='draw'){
+        resultMessage.textContent = 'Seri!';
+        resultArea.classList.add('show');
+        resultArea.classList.add('flash-draw');
+        // subtle animation
+        resultMessage.classList.add('flash-draw');
+      } else {
+        const who = (result === human) ? 'Kamu Menang!' : 'Komputer Menang!';
+        resultMessage.textContent = who;
+        resultArea.classList.add('show');
+        // highlight winning cells
+        const line = findWinningLine(board);
+        if(line){ highlightWinningCells(line); }
+        // victory effect & sound
+        resultArea.classList.add('flash-win');
+        winSound();
+      }
+      // show message with fade in
+      resultMessage.parentElement.classList.add('show');
+    }
+
+    playAgainBtn.addEventListener('click', ()=>{ resetGame(); });
+
+    function resetGame(){
+      board = Array(9).fill(null);
+      currentPlayer = human; gameOver = false;
+      resultArea.classList.remove('show','flash-win','flash-draw');
+      resultMessage.textContent = '';
+      playAgainBtn.style.display = 'none';
+      // reset win line
+      winLine.classList.remove('win-active');
+      updateUI();
+    }
+
+    /* ===== Winner detection & highlight ===== */
+    const winningCombos = [ [0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6] ];
+    function checkWinner(bd){
+      for(const [a,b,c] of winningCombos){ if(bd[a] && bd[a]===bd[b] && bd[a]===bd[c]) return bd[a]; }
+      return null;
+    }
+    function findWinningLine(bd){
+      for(const combo of winningCombos){ const [a,b,c]=combo; if(bd[a] && bd[a]===bd[b] && bd[a]===bd[c]) return combo; }
+      return null;
+    }
+
+    function highlightWinningCells(combo){
+      // glow the three cells and animate a win bar
+      combo.forEach(i=>{
+        const el = boardEl.querySelector('[data-i="'+i+'"]');
+        if(el) el.classList.add('flash-win');
+      });
+      // show/animate win line bar
+      winLine.classList.add('win-active');
+      setTimeout(()=>{ winLine.classList.remove('win-active'); }, 1200);
+    }
+
+    /* ===== AI: Minimax implementation ===== */
+    function bestMove(bd, player){
+      // If first move, pick center if available for stronger play
+      if(bd.every(v=>v===null)) return 4; // center
+      const opponent = (player===ai)? human : ai;
+      const available = bd.map((v,i)=>v?null:i).filter(v=>v!==null);
+      let bestScore = -Infinity; let move = null;
+      for(const i of available){
+        bd[i] = player;
+        const score = minimax(bd, false, player, opponent);
+        bd[i] = null;
+        if(score > bestScore){ bestScore = score; move = i; }
+      }
+      return move;
+    }
+
+    function minimax(bd, isMaximizing, player, opponent){
+      const winner = checkWinner(bd);
+      if(winner === player) return 10;
+      if(winner === opponent) return -10;
+      if(bd.every(Boolean)) return 0;
+      const available = bd.map((v,i)=>v?null:i).filter(v=>v!==null);
+      if(isMaximizing){
+        let best = -Infinity;
+        for(const i of available){ bd[i]=player; best = Math.max(best, minimax(bd, false, player, opponent)); bd[i]=null; }
+        return best - (available.length/10); // prefer faster wins
+      } else {
+        let best = Infinity;
+        for(const i of available){ bd[i]=opponent; best = Math.min(best, minimax(bd, true, player, opponent)); bd[i]=null; }
+        return best + (available.length/10);
+      }
+    }
+
+    /* ===== Init ===== */
+    renderBoard();
+    // For mobile usability: ensure board scales and cells are big enough to tap
+
+    // Accessibility: keyboard support (optional)
+    boardEl.addEventListener('keydown', (e)=>{
+      if(e.key === 'Enter' || e.key === ' ') {
+        const target = e.target; if(target && target.dataset && target.dataset.i) onCellClick({currentTarget:target});
+      }
+    });
+
+    // Expose a small helper: allow user to choose who starts (future enhancement)
+    // For now X (human) always starts as requested.
+
+    // Auto-start: keep BGM muted until user toggles; but resume on first gesture
+    // Show initial hint
+    resultMessage.textContent = 'Klik salah satu kotak untuk memulai'; resultArea.classList.add('show');
+    setTimeout(()=>{ resultArea.classList.remove('show'); resultMessage.textContent=''; }, 1200);
+
+    // ensure UI fully rendered
+    window.addEventListener('resize', ()=>{ /* layout adapts via CSS */ });
+  </script>
+</body>
+</html>
